@@ -1,0 +1,161 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "APK build type"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+          - both
+      create_release:
+        description: "Also publish direct APK download in GitHub Releases"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Prepare signing keystores
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+
+          # 1. Restore debug.keystore so debug builds keep identical signature compatibility
+          if [ -f "debug.keystore.base64" ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          else
+            keytool -genkeypair -v -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          # 2. Configure release keystore: use GitHub Secrets if provided,
+          #    otherwise derive my-upload-key.jks from debug.keystore so R8-optimized
+          #    release APKs build out-of-the-box and upgrade over existing installs cleanly.
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > my-upload-key.jks
+            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=${SECRET_STORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            rm -f my-upload-key.jks
+            keytool -importkeystore -noprompt \
+              -srckeystore debug.keystore \
+              -srcstorepass android \
+              -srcalias androiddebugkey \
+              -srckeypass android \
+              -destkeystore my-upload-key.jks \
+              -deststorepass android \
+              -destalias upload \
+              -destkeypass android
+            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+
+      - name: Determine build mode
+        id: mode
+        run: |
+          BUILD_TYPE="${{ inputs.build_type }}"
+          if [ -z "$BUILD_TYPE" ]; then
+            BUILD_TYPE="release"
+          fi
+          echo "build_type=$BUILD_TYPE" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release APK (R8 Optimized)
+        if: steps.mode.outputs.build_type == 'release' || steps.mode.outputs.build_type == 'both'
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Build Debug APK
+        if: steps.mode.outputs.build_type == 'debug' || steps.mode.outputs.build_type == 'both'
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Collect APK files
+        run: |
+          mkdir -p dist
+          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/BudgetTracker-release.apk
+          fi
+          if [ -f "app/build/outputs/apk/debug/app-debug.apk" ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk dist/BudgetTracker-debug.apk
+          fi
+          ls -lh dist/
+
+      - name: Upload Release APK artifact
+        if: steps.mode.outputs.build_type == 'release' || steps.mode.outputs.build_type == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BudgetTracker-release-apk
+          path: dist/BudgetTracker-release.apk
+          retention-days: 30
+
+      - name: Upload Debug APK artifact
+        if: steps.mode.outputs.build_type == 'debug' || steps.mode.outputs.build_type == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BudgetTracker-debug-apk
+          path: dist/BudgetTracker-debug.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            TAG_NAME="build-${GITHUB_RUN_NUMBER}"
+          fi
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" dist/*.apk --clobber
+          else
+            gh release create "$TAG_NAME" dist/*.apk \
+              --title "Budget Tracker (${TAG_NAME})" \
+              --notes "Automated Android APK build from GitHub Actions."
+          fi
