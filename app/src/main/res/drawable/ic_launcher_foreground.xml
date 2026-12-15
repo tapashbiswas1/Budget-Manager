@@ -1,0 +1,37 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Shadow for Depth -->
+    <path
+        android:fillColor="#1A000000"
+        android:pathData="M 33,48 C 33,44 37,40 41,40 H 67 C 71,40 75,44 75,48 V 72 C 75,76 71,80 67,80 H 41 C 37,80 33,76 33,72 Z" />
+
+    <!-- Rising Funds Cash Note -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M 40,28 C 40,26 42,24 44,24 H 64 C 66,24 68,26 68,28 V 38 H 40 Z" />
+
+    <!-- Main Wallet Body -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 30,46 C 30,41 34,37 39,37 H 69 C 74,37 78,41 78,46 V 70 C 78,75 74,79 69,79 H 39 C 34,79 30,75 30,70 Z" />
+
+    <!-- Decorative Cash Stripe -->
+    <path
+        android:fillColor="#D1FAE5"
+        android:pathData="M 44,30 H 64 V 32 H 44 Z" />
+
+    <!-- Wallet Indigo Clasp -->
+    <path
+        android:fillColor="#4F46E5"
+        android:pathData="M 64,52 C 64,50 66,48 68,48 H 80 C 82,48 84,50 84,52 V 64 C 84,66 82,68 80,68 H 68 C 66,68 64,66 64,64 Z" />
+
+    <!-- Clasp Golden Button Accent -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M 72,58 C 72,56.3 73.3,55 75,55 C 76.7,55 78,56.3 78,58 C 78,59.7 76.7,61 75,61 C 73.3,61 72,59.7 72,58 Z" />
+
+</vector>

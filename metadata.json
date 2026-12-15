@@ -1,0 +1,6 @@
+{
+  "name": "Budget & Expense Tracker",
+  "description": "An offline-first budget allocation and expense tracker with visual analytics and professional PDF/Excel report exporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
